@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>BOOTH</title>
+  <link href="https://fonts.googleapis.com/css2?family=VT323&display=swap" rel="stylesheet"/>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      background: #000;
+      color: #e8e0c8;
+      font-family: 'VT323', monospace;
+      height: 100vh;
+      width: 100vw;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    #video  { position: fixed; top: -9999px; left: -9999px; width: 1px; height: 1px; }
+    #canvas { display: none; }
+
+    /* ── TOP BAR ── */
+    .top-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 1vh 3vw;
+      border-bottom: 1px solid #222;
+      flex-shrink: 0;
+    }
+    .top-label, .top-right { font-size: 2.5rem; color: #444; letter-spacing: 0.3em; }
+
+    /* ── MAIN AREA ── */
+    .main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      text-align: center;
+      padding: 2vh 5vw;
+      position: relative;
+      min-height: 0;
+    }
+
+    /* MASSIVE TITLE */
+    #big-text {
+      font-size: clamp(80px, 12vw, 180px);
+      line-height: 0.85;
+      color: #e8e0c8;
+      white-space: pre-line;
+      margin-bottom: 2vh;
+    }
+
+    /* MASSIVE CAPTION */
+    #caption-text {
+      font-size: clamp(45px, 5vw, 80px);
+      line-height: 1.1;
+      color: #e8e0c8;
+      white-space: pre-line;
+      max-width: 1100px;
+    }
+
+    /* ── VIEWFINDER ── */
+    .preview-block {
+      margin-top: 2vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.5s;
+      width: 100%;
+      max-width: 800px;
+    }
+    .preview-block.visible { opacity: 1; pointer-events: auto; }
+
+    .preview-label {
+      font-size: 2.5rem;
+      letter-spacing: 0.4em;
+      color: #e8e0c8;
+    }
+
+    #preview-video {
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      object-fit: cover;
+      transform: scaleX(-1);
+      border: 3px solid #333;
+      display: block;
+      background: #111;
+    }
+
+    /* ── MASSIVE COUNTDOWN ── */
+    #countdown {
+      font-size: 55vh;
+      color: #fff;
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      z-index: 1000;
+      pointer-events: none;
+      line-height: 1;
+      opacity: 0;
+    }
+
+    .flash { position: fixed; inset: 0; background: #fff; opacity: 0; z-index: 9999; }
+    .flash.active { animation: doflash 0.35s ease-out forwards; }
+    @keyframes doflash { 0%{opacity:1;} 100%{opacity:0;} }
+
+    /* ── BOTTOM BAR ── */
+    .bottom-bar {
+      border-top: 1px solid #222;
+      display: flex;
+      align-items: center;
+      height: 100px;
+      padding: 0 3vw;
+      flex-shrink: 0;
+      background: #000;
+    }
+    .audio-section { flex: 1; display: flex; align-items: center; gap: 30px; }
+    .audio-label, #time-display, #status-text { font-size: 2.5rem; color: #e8e0c8; }
+
+    .wave-row { display: flex; align-items: flex-end; gap: 5px; height: 40px; }
+    .wave-bar { width: 6px; background: #222; height: 5px; }
+    .wave-row.playing .wave-bar { background: #e8e0c8; animation: wavebar 1.1s infinite; }
+    @keyframes wavebar { 0%,100%{height:5px;} 50%{height:35px;} }
+
+    #cam-debug {
+      position: fixed;
+      bottom: 110px;
+      left: 3vw;
+      font-size: 1.4rem;
+      color: #444;
+      letter-spacing: 0.1em;
+      pointer-events: none;
+      z-index: 50;
+      transition: opacity 2s;
+    }
+
+    .blink { animation: blink 1.2s step-end infinite; }
+    @keyframes blink { 0%,100%{opacity:1;} 50%{opacity:0;} }
+  </style>
+</head>
+<body>
+
+<!-- Hidden capture elements -->
+<video id="video" autoplay playsinline muted></video>
+<canvas id="canvas"></canvas>
+<div class="flash" id="flash"></div>
+<div id="cam-debug"></div>
+
+<div class="top-bar">
+  <div class="top-label">BOOTH</div>
+  <div class="top-right">
+    <span id="phase-indicator">—</span>
+    <span id="clock">--:--:--</span>
+  </div>
+</div>
+
+<div class="main">
+    <div id="big-text"></div>
+    <div id="caption-text"></div>
+
+    <div class="preview-block" id="preview-block">
+      <div class="preview-label">VIEWFINDER</div>
+      <video id="preview-video" autoplay playsinline muted></video>
+    </div>
+
+    <div id="countdown"></div>
+</div>
+
+<div class="bottom-bar">
+  <div class="audio-section">
+    <span class="audio-label">OUTPUT</span>
+    <div class="wave-row" id="wave-row">
+      <div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div>
+      <div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div>
+      <div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div>
+    </div>
+    <span id="time-display">--:-- / --:--</span>
+  </div>
+  <div class="status-section">
+    <span id="status-text">READY<span class="blink">_</span></span>
+  </div>
+</div>
+
+<audio id="audio-base" loop></audio>
+<audio id="audio-harm" loop></audio>
+
+<script>
+  const video        = document.getElementById('video');
+  const previewVideo = document.getElementById('preview-video');
+  const previewBlock = document.getElementById('preview-block');
+  const canvas       = document.getElementById('canvas');
+  const flash        = document.getElementById('flash');
+  const bigText      = document.getElementById('big-text');
+  const captionText  = document.getElementById('caption-text');
+  const countdown    = document.getElementById('countdown');
+  const waveRow      = document.getElementById('wave-row');
+  const timeDisplay  = document.getElementById('time-display');
+  const audioBase    = document.getElementById('audio-base');
+  const audioHarm    = document.getElementById('audio-harm');
+  const statusText   = document.getElementById('status-text');
+  const phaseInd     = document.getElementById('phase-indicator');
+  const clockEl      = document.getElementById('clock');
+  const camDebug     = document.getElementById('cam-debug');
+
+  const IDLE_WARN   = 120000;
+  const COUNTDOWN_S = 3;
+
+  let phase        = 'dormant';
+  let spaceEnabled = false;
+  let portraitData = null;
+  let baseAudioB64 = null;
+  let idleTimeout  = null;
+
+  const MSG_DORMANT         = ["SOMETHING\nIS LISTENING.", "THE ROOM\nREMEMBERS.", "YOU WERE\nEXPECTED.", "STAND STILL."];
+  const MSG_PORTRAIT_PROMPT = ["LET IT SEE\nYOUR FACE.", "LOOK FORWARD.\nDO NOT BLINK.", "SHOW ME\nWHO CAME."];
+  const MSG_PORTRAIT_WAIT   = ["READING\nYOU.", "SOMETHING\nIS FORMING."];
+  const MSG_PAINT_PROMPT    = ["FEED THE\nCOLOURS.", "THE CANVAS\nWAITS.", "SHOW ME\nTHE ART."];
+  const MSG_PAINTING_WAIT   = ["LISTENING\nTO COLOUR.", "WEAVING\nTHE SOUND."];
+  const MSG_COMPLETE        = ["IT IS DONE.\nLISTEN.", "THIS WAS\nMADE FOR YOU."];
+
+  function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+
+  setInterval(() => { clockEl.textContent = new Date().toTimeString().slice(0, 8); }, 1000);
+
+  // ── Camera init ────────────────────────────────────────────────────────────
+  async function initCamera() {
+    try {
+      // Step 1 — get permission so device labels are readable, then release
+      const permStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+      permStream.getTracks().forEach(t => t.stop());
+
+      // Step 2 — enumerate and pick USB camera over built-in
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const cameras = devices.filter(d => d.kind === 'videoinput');
+
+      console.log('Cameras found:');
+      cameras.forEach((c, i) => console.log(`  [${i}] ${c.label || '(no label)'}`));
+
+      const builtInPattern = /built.?in|facetime|integrated|internal|isight/i;
+      let target = cameras.find(c => !builtInPattern.test(c.label));
+      if (!target) target = cameras[cameras.length - 1]; // USB usually last
+
+      camDebug.textContent = `CAMERA: ${target.label || target.deviceId.slice(0, 24)}`;
+      setTimeout(() => { camDebug.style.opacity = '0'; }, 6000);
+
+      // Step 3 — open the real stream on the chosen device
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          deviceId: { exact: target.deviceId },
+          width:    { ideal: 1280 },
+          height:   { ideal: 720 },
+        },
+        audio: false
+      });
+
+      // Assign to both video elements
+      video.srcObject        = stream;
+      previewVideo.srcObject = stream;
+
+      // Step 4 — await play() so videoWidth/Height are populated before we proceed
+      await video.play();
+      previewVideo.play().catch(() => {}); // preview muted, just let it go
+
+      // Step 5 — set canvas dimensions from actual live frame size
+      canvas.width  = video.videoWidth;
+      canvas.height = video.videoHeight;
+      console.log(`Frame size: ${canvas.width}x${canvas.height}`);
+
+      enterDormant();
+
+    } catch(e) {
+      console.error('Camera error:', e);
+      setBig('CAMERA\nERROR');
+    }
+  }
+
+  // ── Flow ───────────────────────────────────────────────────────────────────
+  function enterDormant() {
+    phase = 'dormant';
+    phaseInd.textContent = '—';
+    setBig(pick(MSG_DORMANT));
+    setCaption('PRESS SPACE TO START');
+    showPreview(false);
+    setStatus(audioBase.src ? 'SOUNDING' : 'WAITING');
+    spaceEnabled = true;
+  }
+
+  function enterPortraitPrompt() {
+    phase = 'awaiting_portrait';
+    phaseInd.textContent = 'I — PORTRAIT';
+    setBig(pick(MSG_PORTRAIT_PROMPT));
+    setCaption('PRESS SPACE TO CAPTURE');
+    spaceEnabled = true;
+    resetIdleTimer();
+  }
+
+  async function capturePortrait() {
+    phase = 'counting_portrait';
+    clearIdleTimer();
+    spaceEnabled = false;
+    await doCountdown();
+    triggerFlash();
+    portraitData = captureFrame();
+    setBig(pick(MSG_PORTRAIT_WAIT));
+    setCaption('');
+    setStatus('READING');
+
+    try {
+      const res = await fetch('/process_portrait', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ image: portraitData, duration: 20 })
+      });
+      const data = await res.json();
+      baseAudioB64 = data.audio;
+      playBase(baseAudioB64);
+      enterPaintingPrompt();
+    } catch(e) {
+      setBig('ERROR');
+      await sleep(5000);
+      enterDormant();
+    }
+  }
+
+  function enterPaintingPrompt() {
+    phase = 'awaiting_painting';
+    phaseInd.textContent = 'II — PAINTING';
+    setBig(pick(MSG_PAINT_PROMPT));
+    setCaption("ALIGN YOUR WORK\nTHEN PRESS SPACE");
+    showPreview(true);
+    spaceEnabled = true;
+    resetIdleTimer();
+  }
+
+  async function capturePainting() {
+    phase = 'counting_painting';
+    clearIdleTimer();
+    spaceEnabled = false;
+    await doCountdown();
+    triggerFlash();
+    const paintingData = captureFrame();
+    showPreview(false);
+    setBig(pick(MSG_PAINTING_WAIT));
+    setCaption('');
+    setStatus('COMPOSING');
+
+    try {
+      const res = await fetch('/process_painting', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ image: paintingData, base_audio: baseAudioB64, duration: 20 })
+      });
+      const data = await res.json();
+      playHarmony(data.audio);
+      setBig(pick(MSG_COMPLETE));
+      setCaption('');
+      await sleep(5000);
+      enterDormant();
+    } catch(e) {
+      setBig('ERROR');
+      await sleep(5000);
+      enterPaintingPrompt();
+    }
+  }
+
+  // ── Space bar ──────────────────────────────────────────────────────────────
+  document.addEventListener('keydown', (e) => {
+    if (e.code !== 'Space' || !spaceEnabled) return;
+    e.preventDefault();
+    if (phase === 'dormant') {
+      stopAllAudio();
+      enterPortraitPrompt();
+    } else if (phase === 'awaiting_portrait') {
+      capturePortrait();
+    } else if (phase === 'awaiting_painting') {
+      capturePainting();
+    }
+  });
+
+  // ── Helpers ────────────────────────────────────────────────────────────────
+  async function doCountdown() {
+    setBig(''); setCaption('');
+    for (let i = COUNTDOWN_S; i >= 1; i--) {
+      countdown.textContent = i;
+      countdown.style.opacity = 1;
+      await sleep(850);
+      countdown.style.opacity = 0;
+      await sleep(150);
+    }
+    countdown.textContent = '';
+  }
+
+  function captureFrame() {
+    if (!canvas.width || !canvas.height) {
+      canvas.width  = video.videoWidth;
+      canvas.height = video.videoHeight;
+    }
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/jpeg', 0.92);
+  }
+
+  function triggerFlash() {
+    flash.classList.remove('active');
+    flash.offsetHeight;
+    flash.classList.add('active');
+  }
+
+  function showPreview(show) { previewBlock.classList.toggle('visible', show); }
+
+  function playBase(b64) {
+    const blob = base64ToBlob(b64, 'audio/mp3');
+    audioBase.src = URL.createObjectURL(blob);
+    audioBase.play();
+    waveRow.classList.add('playing');
+  }
+
+  function playHarmony(b64) {
+    const blob = base64ToBlob(b64, 'audio/mp3');
+    audioHarm.src = URL.createObjectURL(blob);
+    audioHarm.play();
+  }
+
+  function stopAllAudio() {
+    audioBase.pause(); audioBase.src = '';
+    audioHarm.pause(); audioHarm.src = '';
+    waveRow.classList.remove('playing');
+  }
+
+  function resetIdleTimer() {
+    clearIdleTimer();
+    idleTimeout = setTimeout(() => {
+      if (phase.includes('awaiting')) enterDormant();
+    }, IDLE_WARN);
+  }
+
+  function clearIdleTimer() { if (idleTimeout) clearTimeout(idleTimeout); }
+  function setBig(txt)     { bigText.textContent     = txt; }
+  function setCaption(txt) { captionText.textContent = txt; }
+  function setStatus(msg)  { statusText.innerHTML = msg + '<span class="blink">_</span>'; }
+  function sleep(ms)       { return new Promise(r => setTimeout(r, ms)); }
+
+  function base64ToBlob(b, m) {
+    const s = atob(b);
+    const a = new Uint8Array(s.length);
+    for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i);
+    return new Blob([a], { type: m });
+  }
+
+  initCamera();
+</script>
+</body>
+</html>
